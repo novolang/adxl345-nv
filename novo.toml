@@ -1,6 +1,6 @@
 [package]
 name        = "adxl345-nv"
-version     = "0.1.1"
+version     = "0.2.0"
 description = "A driver for Analog Devices' ADXL345 three-axis accelerometer on an I2C or an SPI bus: the acceleration in milli-g, the four ranges with full resolution and the justify bit, the output data rates and low-power mode, the data-ready line, the FIFO as an option, the tap, activity, inactivity and free-fall detectors as configuration, the self-test and DEVID, as devices-nv's Accelerometer and Identifiable."
 license     = "Apache-2.0"
 stability   = "experimental"
@@ -20,4 +20,4 @@ novo        = ">= 0.24.0"
 embedded-hal-nv = "^0.4.0"
 # The wiring record a board's device table hands `attach`, the register
 # helpers, and the Accelerometer and Identifiable traits.
-devices-nv      = "^0.4.0"
+devices-nv      = "^0.4.1"

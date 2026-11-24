@@ -149,7 +149,7 @@ others (p. 15).  At 400 kHz on I2C the highest usable rate is 800 Hz.
 
 | Module | What is in it |
 |---|---|
-| `adxl345` | The types `Adxl345` (I2C) and `Adxl345Spi` (SPI), the trait `Adxl345Port`, the bus framing, the register access, the conversions, the FIFO, the detectors, the interrupt routing, the self-test and the bring-up |
+| `adxl345` | The types `Adxl345` (I2C) and `Adxl345Spi` (SPI), the trait `Adxl345Port` over devices-nv's `RegPort`, the bus framing, the register access, the conversions, the FIFO, the detectors, the interrupt routing, the self-test and the bring-up |
 
 ## How to choose an entry point
 
@@ -187,7 +187,7 @@ and then enabling measurement (p. 12), which is the order.  It answers
 not hold what was written.
 
 A program that holds its own bus, or a test with a double of the part,
-implements `Adxl345Port` over its bus and calls the module's functions,
+implements devices-nv's `RegPort` (`read_regs` and `write_reg`; the register reads and read-modify-writes, `port.read_reg(reg)` and `port.update_reg_verified(reg, mask, bits)`, are its methods) and `Adxl345Port` over its bus and calls the module's functions,
 which take the port: `adxl345.sample_read(port)`, `adxl345.start(port)`.
 The framing of each bus is `i2c_read_into`, `i2c_write`, `spi_read_into`
 and `spi_write`, generic over `I2cBus` and `SpiBus`.

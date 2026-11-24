@@ -13,7 +13,7 @@
 
 use std.test
 use embedded_hal.{ BoardI2c, BoardSpi, BoardGpio, I2cBus, SpiBus, GpioOut }
-use dev_bus.{ DeviceWiring, DevBytes }
+use dev_bus.{ DeviceWiring, DevBytes, RegPort }
 use dev_accel.{ AccelMilliG, AccelRange, Accelerometer }
 use dev_id.{ DeviceId, Identifiable }
 use adxl345
@@ -244,15 +244,16 @@ struct I2cDut
     pins: FakePins
     w: DeviceWiring
 
-impl Adxl345Port for I2cDut
-    fn setup(self) -> Bool [hw]
-        adxl345.i2c_setup(self.bus, self.pins, self.w)
-
+impl RegPort for I2cDut
     fn read_regs(self, reg: Int, n: Int, var dst: DevBytes) -> Bool [hw]
         adxl345.i2c_read_into(self.bus, self.w, reg, n, var dst)
 
     fn write_reg(self, reg: Int, v: Int) -> Bool [hw]
         adxl345.i2c_write(self.bus, self.w, reg, v)
+
+impl Adxl345Port for I2cDut
+    fn setup(self) -> Bool [hw]
+        adxl345.i2c_setup(self.bus, self.pins, self.w)
 
     fn irq_level(self) -> Int [hw]
         adxl345.irq_level_of(self.pins, self.w)
@@ -262,15 +263,16 @@ struct SpiDut
     pins: FakePins
     w: DeviceWiring
 
-impl Adxl345Port for SpiDut
-    fn setup(self) -> Bool [hw]
-        adxl345.spi_setup(self.bus, self.pins, self.w)
-
+impl RegPort for SpiDut
     fn read_regs(self, reg: Int, n: Int, var dst: DevBytes) -> Bool [hw]
         adxl345.spi_read_into(self.bus, self.pins, self.w, reg, n, var dst)
 
     fn write_reg(self, reg: Int, v: Int) -> Bool [hw]
         adxl345.spi_write(self.bus, self.pins, self.w, reg, v)
+
+impl Adxl345Port for SpiDut
+    fn setup(self) -> Bool [hw]
+        adxl345.spi_setup(self.bus, self.pins, self.w)
 
     fn irq_level(self) -> Int [hw]
         adxl345.irq_level_of(self.pins, self.w)
@@ -287,10 +289,7 @@ struct Flaky
     seen: HashMap<Int, Int>
     reads: HashMap<Int, Int>
 
-impl Adxl345Port for Flaky
-    fn setup(self) -> Bool [hw]
-        self.inner.setup()
-
+impl RegPort for Flaky
     fn read_regs(self, reg: Int, n: Int, var dst: DevBytes) -> Bool [hw]
         if reg == 0x31 and n == 1 and at(self.reads, 2) == 1
             dst.clear()
@@ -308,6 +307,10 @@ impl Adxl345Port for Flaky
         if at(self.fail, reg) == n
             return false
         self.inner.write_reg(reg, v)
+
+impl Adxl345Port for Flaky
+    fn setup(self) -> Bool [hw]
+        self.inner.setup()
 
     fn irq_level(self) -> Int [hw]
         self.inner.irq_level()
@@ -396,7 +399,7 @@ fn spi_read_log(cmd: Int, n: Int) -> [Int]
 fn test_an_i2c_read_is_the_register_and_a_repeated_start_for_any_count() [io, hw]
     let c = chip()
     let d = i2c_dut(c)
-    test.assert_eq(adxl345.reg_read(d, 0x00) ?? -1, 0xE5)
+    test.assert_eq(d.read_reg(0x00) ?? -1, 0xE5)
     log_is(c, [2, 0x53, 0x00, 1, -1])
     c.regs.insert(0x2C, 11)
     c.regs.insert(0x2D, 22)
@@ -420,17 +423,17 @@ fn test_a_missing_i2c_part_does_not_answer() [io, hw]
     let c = chip()
     c.st.insert(4, 0)
     let d = i2c_dut(c)
-    test.assert(adxl345.reg_read(d, 0x00) == None)
+    test.assert(d.read_reg(0x00) == None)
     test.assert(not d.write_reg(0x2C, 1))
-    test.assert(not adxl345.reg_write(d, 0x2C, 1))
-    test.assert(not adxl345.reg_update(d, 0x2C, 1, 1))
+    test.assert(not d.write_reg_verified(0x2C, 1))
+    test.assert(not d.update_reg_verified(0x2C, 1, 1))
     test.assert(adxl345.id_read(d) == None)
 
 @test
 fn test_an_spi_read_sets_rw_and_one_register_does_not_set_mb() [io, hw]
     let c = chip()
     let d = spi_dut(c)
-    test.assert_eq(adxl345.reg_read(d, 0x00) ?? -1, 0xE5)
+    test.assert_eq(d.read_reg(0x00) ?? -1, 0xE5)
     log_is(c, [3, 0x80, 0xFF, -1])
     test.assert_eq(at(d.pins.levels, 67), 1)
 
@@ -461,7 +464,7 @@ fn test_an_spi_part_that_is_not_there_reads_0xff_and_is_no_part() [io, hw]
     let c = chip()
     c.st.insert(4, 0)
     let d = spi_dut(c)
-    test.assert_eq(adxl345.reg_read(d, 0x00) ?? -1, 0xFF)
+    test.assert_eq(d.read_reg(0x00) ?? -1, 0xFF)
     test.assert(adxl345.id_read(d) == None)
     c.st.insert(4, 1)
     c.regs.insert(0x00, 0)
@@ -1390,3 +1393,13 @@ fn test_the_trait_rate_is_whole_hertz() [io, hw]
     c.st.insert(4, 0)
     test.assert_eq(adxl345.rate_hz_read(d), 0)
     test.assert_eq(adxl345.rate_hz_write(d, 100), 0)
+
+// ── The functions that the register methods replace ──────────────────
+
+@test
+fn test_the_deprecated_register_functions_answer_as_the_methods_do() [io, hw]
+    let c = chip()
+    let d = i2c_dut(c)
+    test.assert_eq(adxl345.reg_read(d, 0x00), d.read_reg(0x00))
+    test.assert_eq(adxl345.reg_write(d, 0x00, 0x01), d.write_reg_verified(0x00, 0x01))
+    test.assert_eq(adxl345.reg_update(d, 0x00, 0x0F, 0x01), d.update_reg_verified(0x00, 0x0F, 0x01))
